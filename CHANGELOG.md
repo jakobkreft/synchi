@@ -34,3 +34,12 @@ All notable changes to this project will be documented here.
 - Updated GitHub Actions to actions/checkout@v6 (Node.js 24, fixes deprecation warnings).
 - Added CI and crates.io badges to README.
 - Added GoatCounter analytics to docs site.
+
+## 0.1.5
+
+- Fixed: paths that both roots already agree on are now recorded in the state DB. Before, files that were identical on both roots before the first sync, or that changed the same way on both, were never recorded. Every run hashed them again, editing one side was reported as a conflict, and deleting one side copied the file back.
+- Fixed: a path deleted on both roots is now dropped from the state DB. Before, restoring it later on one side was planned as a delete.
+- Force mode (`force = "root_a"` or `"root_b"`) no longer re-copies files that are already identical on both roots.
+- `--force root_a` and `--force root_b` now work as documented. `root-a` and `root-b` still work.
+- Existing state DBs need no reset. The next real sync hashes the untracked files once and records them, and later runs skip them.
+- Docs: deleting the state DB to reset the sync scope is now safe; the next sync rebuilds it.
