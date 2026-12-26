@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
 use std::path::Path;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub path: String,
     pub kind: EntryKind,
@@ -346,33 +346,28 @@ impl StateDb {
         insert_pending_link_conn(&self.conn, direction, link)
     }
 
-    pub fn refresh_metadata(&self, entries: &[Entry]) -> Result<()> {
-        if entries.is_empty() {
+    /// Store what both roots already agree on. No transfer is involved, so this
+    /// runs before the plan executes.
+    pub fn record_in_sync(&self, plan: &Plan) -> Result<()> {
+        if plan.record.is_empty() && plan.forget.is_empty() {
             return Ok(());
         }
         self.conn.execute("BEGIN TRANSACTION", [])?;
-        let mut stmt = self.conn.prepare(
-            "UPDATE entries
-             SET size = ?2, mtime = ?3, mode = ?4, hash = ?5, deleted = 0
-             WHERE path = ?1 AND hash IS NOT NULL AND hash = ?5",
-        )?;
-        for entry in entries {
-            if entry.kind != EntryKind::File {
-                continue;
+        let result: Result<()> = (|| {
+            for entry in &plan.record {
+                self.upsert_entry(entry)?;
             }
-            if let Some(hash) = &entry.hash {
-                if let Err(err) = stmt.execute(params![
-                    entry.path,
-                    entry.size,
-                    entry.mtime,
-                    entry.mode,
-                    hash
-                ]) {
-                    let _ = self.conn.execute("ROLLBACK", []);
-                    return Err(err.into());
-                }
+            for path in &plan.forget {
+                self.delete_entry(path)?;
             }
+            Ok(())
+        })();
+
+        if let Err(err) = result {
+            let _ = self.conn.execute("ROLLBACK", []);
+            return Err(err);
         }
+
         self.conn.execute("COMMIT", [])?;
         Ok(())
     }
@@ -708,17 +703,31 @@ mod tests {
         let fetched_del = db.get_entry("a/b.txt")?.unwrap();
         assert!(fetched_del.deleted);
 
-        // Refresh metadata when hash matches
-        let mut refreshed = entry.clone();
-        refreshed.mtime += 10;
-        refreshed.mode = 0o600;
-        let mut refresh_entry = refreshed.clone();
-        refresh_entry.hash = Some(vec![0, 1, 2, 3]);
-        db.refresh_metadata(&[refresh_entry])?;
-        let updated = db.get_entry("a/b.txt")?.unwrap();
-        assert_eq!(updated.mtime, refreshed.mtime);
-        assert_eq!(updated.mode, refreshed.mode);
+        Ok(())
+    }
 
+    #[test]
+    fn record_in_sync_writes_and_forgets() -> Result<()> {
+        let db = StateDb::open_memory()?;
+        let entry = |path: &str| Entry {
+            path: path.to_string(),
+            kind: EntryKind::File,
+            size: 1,
+            mtime: 10,
+            mode: 0o644,
+            hash: Some(vec![1]),
+            link_target: None,
+            deleted: false,
+        };
+        db.upsert_entry(&entry("gone.txt"))?;
+
+        let mut plan = Plan::default();
+        plan.record.push(entry("same.txt"));
+        plan.forget.push("gone.txt".to_string());
+        db.record_in_sync(&plan)?;
+
+        assert_eq!(db.get_entry("same.txt")?, Some(entry("same.txt")));
+        assert_eq!(db.get_entry("gone.txt")?, None);
         Ok(())
     }
 

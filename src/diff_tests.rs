@@ -103,7 +103,7 @@ fn test_diff_delete_vs_create_conflict() {
 }
 
 #[test]
-fn test_diff_both_created_identical_no_conflict() {
+fn test_diff_both_created_identical_in_sync() {
     let mut entry = scan_entry("same.txt", 100);
     entry.hash = Some(vec![1, 2, 3]);
     let scan_a = vec![entry.clone()];
@@ -111,11 +111,11 @@ fn test_diff_both_created_identical_no_conflict() {
     let filter = include_all_filter();
     let diffs = DiffEngine::diff(scan_a, vec![], scan_b, vec![], &filter);
     assert_eq!(diffs.len(), 1);
-    assert!(matches!(diffs[0].action, SyncAction::NoOp));
+    assert!(matches!(diffs[0].action, SyncAction::InSync));
 }
 
 #[test]
-fn test_diff_both_modified_identical_no_conflict() {
+fn test_diff_both_modified_identical_in_sync() {
     let mut prev = state_entry("same.txt", 50);
     prev.hash = Some(vec![0, 0, 0]);
     let mut updated = scan_entry("same.txt", 200);
@@ -126,7 +126,7 @@ fn test_diff_both_modified_identical_no_conflict() {
     let filter = include_all_filter();
     let diffs = DiffEngine::diff(scan_a, state.clone(), scan_b, state, &filter);
     assert_eq!(diffs.len(), 1);
-    assert!(matches!(diffs[0].action, SyncAction::NoOp));
+    assert!(matches!(diffs[0].action, SyncAction::InSync));
 }
 
 #[test]
@@ -160,7 +160,26 @@ fn test_balanced_skips_false_positive_when_hash_matches() {
     let filter = include_all_filter();
 
     let diffs = DiffEngine::diff(scan_a, state_a, scan_b, state_b, &filter);
-    assert!(matches!(diffs[0].action, SyncAction::NoOp));
+    assert!(matches!(diffs[0].action, SyncAction::InSync));
+}
+
+#[test]
+fn test_diff_deleted_on_both_in_sync() {
+    let state = vec![state_entry("gone.txt", 100)];
+    let filter = include_all_filter();
+    let diffs = DiffEngine::diff(vec![], state.clone(), vec![], state, &filter);
+    assert_eq!(diffs.len(), 1);
+    assert!(matches!(diffs[0].action, SyncAction::InSync));
+}
+
+#[test]
+fn test_diff_dir_on_both_in_sync() {
+    let mut dir = scan_entry("dir", 100);
+    dir.kind = EntryKind::Dir;
+    let filter = include_all_filter();
+    let diffs = DiffEngine::diff(vec![dir.clone()], vec![], vec![dir], vec![], &filter);
+    assert_eq!(diffs.len(), 1);
+    assert!(matches!(diffs[0].action, SyncAction::InSync));
 }
 
 #[test]

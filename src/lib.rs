@@ -277,7 +277,7 @@ pub fn run(cli: Cli) -> Result<()> {
                 let state_db_path = root_a.path().join(".synchi").join(&db_filename);
                 std::fs::create_dir_all(state_db_path.parent().unwrap())?;
                 let db = state::StateDb::open(&state_db_path)?;
-                db.refresh_metadata(&prepared.scan_a_state)?;
+                db.record_in_sync(&plan)?;
                 db.queue_plan(&plan)?;
                 let mut journal = journal::Journal::new();
                 let copy_behavior = CopyBehavior {
@@ -318,7 +318,6 @@ struct PreparedSync {
     scan_a_count: usize,
     scan_b_count: usize,
     state_count: usize,
-    scan_a_state: Vec<state::Entry>,
     hardlink_groups_a: Option<scan::HardlinkGroups>,
     hardlink_groups_b: Option<scan::HardlinkGroups>,
     scan_a_for_links: Option<Vec<ScanEntry>>,
@@ -405,7 +404,6 @@ fn prepare_pipeline(
         config.hash_mode,
         console,
     )?;
-    let scan_a_state: Vec<state::Entry> = scan_a.iter().map(ScanEntry::to_state).collect();
     hash_with_logging(
         "Root B",
         root_b.as_ref(),
@@ -453,7 +451,6 @@ fn prepare_pipeline(
         scan_a_count,
         scan_b_count,
         state_count,
-        scan_a_state,
         hardlink_groups_a,
         hardlink_groups_b,
         scan_a_for_links,
@@ -616,42 +613,21 @@ fn start_hash_progress(label: &str, console: &Console) -> ProgressBar {
 }
 
 fn apply_force_mirror(diffs: &mut [diff::DiffResult], side: config::ForceSide) {
-    use diff::ChangeType;
-    match side {
-        config::ForceSide::RootA => {
-            for diff in diffs {
-                let differs = diff.change_a.change != ChangeType::Unchanged
-                    || diff.change_b.change != ChangeType::Unchanged;
-                if !differs {
-                    diff.action = diff::SyncAction::NoOp;
-                    continue;
-                }
-                diff.action = if diff.change_a.entry_now.is_some() {
-                    diff::SyncAction::CopyAtoB
-                } else if diff.change_b.entry_now.is_some() {
-                    diff::SyncAction::DeleteB
-                } else {
-                    diff::SyncAction::NoOp
-                };
-            }
+    use diff::SyncAction::*;
+    for diff in diffs {
+        // Paths both roots agree on, and out-of-scope paths, need no mirroring.
+        if matches!(diff.action, InSync | NoOp) {
+            continue;
         }
-        config::ForceSide::RootB => {
-            for diff in diffs {
-                let differs = diff.change_a.change != ChangeType::Unchanged
-                    || diff.change_b.change != ChangeType::Unchanged;
-                if !differs {
-                    diff.action = diff::SyncAction::NoOp;
-                    continue;
-                }
-                diff.action = if diff.change_b.entry_now.is_some() {
-                    diff::SyncAction::CopyBtoA
-                } else if diff.change_a.entry_now.is_some() {
-                    diff::SyncAction::DeleteA
-                } else {
-                    diff::SyncAction::NoOp
-                };
-            }
-        }
+        let a_exists = diff.change_a.entry_now.is_some();
+        let b_exists = diff.change_b.entry_now.is_some();
+        diff.action = match side {
+            config::ForceSide::RootA if a_exists => CopyAtoB,
+            config::ForceSide::RootA if b_exists => DeleteB,
+            config::ForceSide::RootB if b_exists => CopyBtoA,
+            config::ForceSide::RootB if a_exists => DeleteA,
+            _ => NoOp,
+        };
     }
 }
 
@@ -692,7 +668,7 @@ fn summarize_diffs(diffs: &[diff::DiffResult]) -> PendingSummary {
             diff::SyncAction::DeleteA => summary.delete_a += 1,
             diff::SyncAction::DeleteB => summary.delete_b += 1,
             diff::SyncAction::Conflict(_) => summary.conflicts += 1,
-            diff::SyncAction::NoOp => summary.no_ops += 1,
+            diff::SyncAction::InSync | diff::SyncAction::NoOp => summary.no_ops += 1,
         }
     }
     summary
@@ -1091,6 +1067,20 @@ mod policy_tests {
         apply_policy_to_diffs(&mut diffs, &policy)?;
         assert!(matches!(diffs[0].action, diff::SyncAction::NoOp));
         Ok(())
+    }
+
+    #[test]
+    fn force_mirror_leaves_in_sync_paths_alone() {
+        let filter = scan::Filter::new(&["**".to_string()], &[]).unwrap();
+        let same = make_scan_entry("same.txt");
+        let scan_a = vec![make_scan_entry("a_only.txt"), same.clone()];
+        let mut diffs = diff::DiffEngine::diff(scan_a, vec![], vec![same], vec![], &filter);
+
+        apply_force_mirror(&mut diffs, config::ForceSide::RootA);
+
+        assert_eq!(diffs[0].path, "a_only.txt");
+        assert!(matches!(diffs[0].action, diff::SyncAction::CopyAtoB));
+        assert!(matches!(diffs[1].action, diff::SyncAction::InSync));
     }
 }
 

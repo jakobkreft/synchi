@@ -36,6 +36,10 @@ pub struct Plan {
     pub delete_b: Vec<DeleteOp>,
     pub hardlink_a_to_b: Vec<LinkOp>,
     pub hardlink_b_to_a: Vec<LinkOp>,
+    /// State rows to write for entries already identical on both roots.
+    pub record: Vec<Entry>,
+    /// State rows to drop for paths gone from both roots.
+    pub forget: Vec<String>,
 }
 
 impl Plan {
@@ -65,6 +69,15 @@ impl PlanBuilder {
         for diff in diffs {
             match diff.action {
                 SyncAction::NoOp | SyncAction::Conflict(_) => {}
+                SyncAction::InSync => {
+                    let prev = diff.change_a.entry_prev;
+                    match diff.change_a.entry_now.map(|e| e.to_state()) {
+                        Some(entry) if prev.as_ref() != Some(&entry) => plan.record.push(entry),
+                        Some(_) => {}
+                        None if prev.is_some() => plan.forget.push(diff.path),
+                        None => {}
+                    }
+                }
                 SyncAction::CopyAtoB => {
                     if let Some(entry) = diff.change_a.entry_now.clone() {
                         plan.copy_a_to_b.push(entry.to_state());
@@ -302,6 +315,37 @@ fn delete_depth(path: &str) -> usize {
 mod tests {
     use super::*;
     use crate::scan;
+
+    fn file(path: &str) -> ScanEntry {
+        ScanEntry {
+            path: path.to_string(),
+            kind: EntryKind::File,
+            size: 1,
+            mtime: 0,
+            mode: 0o644,
+            nlink: 1,
+            dev: 0,
+            inode: 0,
+            hash: Some(vec![1]),
+            link_target: None,
+        }
+    }
+
+    #[test]
+    fn in_sync_paths_touch_state_only_when_needed() {
+        let filter = scan::Filter::new(&["**".to_string()], &[]).unwrap();
+        let state = vec![file("tracked.txt").to_state(), file("gone.txt").to_state()];
+        let both = vec![file("tracked.txt"), file("new.txt")];
+        let diffs =
+            crate::diff::DiffEngine::diff(both.clone(), state.clone(), both, state, &filter);
+
+        let plan = PlanBuilder::build(diffs);
+
+        let recorded: Vec<&str> = plan.record.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(recorded, ["new.txt"]);
+        assert_eq!(plan.forget, ["gone.txt"]);
+        assert_eq!(plan.total_operations(), 0);
+    }
 
     #[test]
     fn delete_order_children_before_parents() {

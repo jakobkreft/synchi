@@ -32,6 +32,10 @@ pub enum SyncAction {
     CopyBtoA,
     DeleteA,
     DeleteB,
+    /// Both roots already agree: same entry on both, or gone from both.
+    /// Nothing to transfer, but the state DB must record it.
+    InSync,
+    /// Leave the path and its state alone: out of scope, or skipped by the user.
     NoOp,
     Conflict(ConflictReason),
 }
@@ -167,14 +171,7 @@ impl DiffEngine {
             (Some(c), None) => (ChangeType::Created, Some(c.clone()), None),
             (None, Some(p)) => {
                 if ignored {
-                    // It's in state, not in scan, and is ignored.
-                    // This means we started ignoring it.
-                    // We should NOT mark as deleted. We mark as Unchanged (effectively).
-                    // Or "Ignored".
-                    // If we mark Unchanged, we keep it in DB? Or do we want to remove from DB?
-                    // If we keep in DB, next sync will see (None, Some) again = Ignored.
-                    // If we want to forgetting, we need a "Forget" action.
-                    // For now, Unchanged prevents Deletion propagation.
+                    // Out of scope, not deleted: keep its state so it is never propagated.
                     (ChangeType::Unchanged, None, Some(p.clone()))
                 } else if p.deleted {
                     (ChangeType::Unchanged, None, Some(p.clone()))
@@ -272,16 +269,17 @@ impl DiffEngine {
             .unwrap_or(false);
 
         match (&a.change, &b.change) {
-            (Deleted, Deleted) => return SyncAction::NoOp,
+            (Deleted, Deleted) => return SyncAction::InSync,
             (Deleted, _) => return SyncAction::DeleteB,
             (_, Deleted) => return SyncAction::DeleteA,
             _ => {}
         }
 
         match (a_exists, b_exists) {
+            (true, true) => SyncAction::InSync,
             (true, false) => SyncAction::CopyAtoB,
             (false, true) => SyncAction::CopyBtoA,
-            _ => SyncAction::NoOp,
+            (false, false) => SyncAction::NoOp,
         }
     }
 
@@ -289,7 +287,11 @@ impl DiffEngine {
         use ChangeType::*;
 
         match (&a.change, &b.change) {
-            (Unchanged, Unchanged) => SyncAction::NoOp,
+            // Both still match the state; absent on both means out of scope.
+            (Unchanged, Unchanged) => match (&a.entry_now, &b.entry_now) {
+                (Some(_), Some(_)) => SyncAction::InSync,
+                _ => SyncAction::NoOp,
+            },
 
             (Created, Unchanged) => SyncAction::CopyAtoB,
             (Modified, Unchanged) => SyncAction::CopyAtoB,
@@ -300,7 +302,7 @@ impl DiffEngine {
 
             (Created, Created) => {
                 if Self::entries_match(a, b) {
-                    SyncAction::NoOp
+                    SyncAction::InSync
                 } else {
                     SyncAction::Conflict(ConflictReason::BothModified)
                 }
@@ -308,12 +310,12 @@ impl DiffEngine {
             (Created, Modified) => SyncAction::Conflict(ConflictReason::TypeMismatch),
             (Modified, Modified) => {
                 if Self::entries_match(a, b) {
-                    SyncAction::NoOp
+                    SyncAction::InSync
                 } else {
                     SyncAction::Conflict(ConflictReason::BothModified)
                 }
             }
-            (Deleted, Deleted) => SyncAction::NoOp,
+            (Deleted, Deleted) => SyncAction::InSync,
 
             (Created, Deleted) => SyncAction::Conflict(ConflictReason::DeleteVsModify),
             (Deleted, Created) => SyncAction::Conflict(ConflictReason::DeleteVsModify),
