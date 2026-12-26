@@ -99,7 +99,9 @@ impl From<HardlinkModeArg> for config::HardlinkMode {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum ForceArg {
+    #[value(name = "root_a", alias = "root-a")]
     RootA,
+    #[value(name = "root_b", alias = "root-b")]
     RootB,
     None,
 }

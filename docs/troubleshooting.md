@@ -14,7 +14,7 @@ This usually means a file disappeared between the scan and the hashing step, or 
 Things to try:
 
 - Re-run when the directory tree is stable (no builds or cleanup jobs running).
-- If you changed `include` significantly, delete `.synchi/<state_db_name>.db` (default `state.db`) and re-initialize so the state matches your new scope.
+- If you changed `include` significantly, delete `.synchi/<state_db_name>.db` (default `state.db`). The next `synchi sync` rebuilds the state for your new scope.
 - Run with `-v` to see which path failed and consider adding it to `ignore`.
 
 ## `Failed to acquire lock (file exists)`
@@ -98,7 +98,7 @@ If you tighten `include` or add `ignore` patterns, previously tracked paths may 
 
 If you want to completely reset the tracked scope:
 
-* Delete `.synchi/<state_db_name>.db` (default `state.db`) and run `synchi init` to rebuild state for the new scope.
+* Delete `.synchi/<state_db_name>.db` (default `state.db`). The next `synchi sync` records every file that is identical on both roots; files that differ show up as conflicts.
 
 ## Diagnostic tips
 

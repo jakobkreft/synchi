@@ -87,6 +87,31 @@ fn status_without_init_reports_message() {
 }
 
 #[test]
+fn force_accepts_config_spelling_and_kebab_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("root_a")).unwrap();
+    fs::create_dir_all(dir.path().join("root_b")).unwrap();
+    let config_path = dir.path().join("config.toml");
+    fs::write(
+        &config_path,
+        "root_a = \"./root_a\"\nroot_b = \"./root_b\"\n",
+    )
+    .unwrap();
+
+    for value in ["root_a", "root_b", "root-a", "root-b", "none"] {
+        let mut cmd = cargo_bin_cmd!("synchi");
+        cmd.current_dir(dir.path())
+            .arg("--config")
+            .arg(&config_path)
+            .arg("--force")
+            .arg(value)
+            .arg("status")
+            .assert()
+            .success();
+    }
+}
+
+#[test]
 fn sync_with_empty_include_performs_no_ops() {
     let dir = tempfile::tempdir().unwrap();
     let root_a = dir.path().join("root_a");
