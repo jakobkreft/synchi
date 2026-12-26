@@ -137,46 +137,6 @@ fn looks_like_scp(spec: &str) -> bool {
     false
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_root_spec_prefers_explicit_ssh() {
-        let spec = RootSpec::parse("ssh://user@host/path").unwrap();
-        assert!(matches!(spec, RootSpec::Ssh { .. }));
-    }
-
-    #[test]
-    fn parse_root_spec_accepts_local() {
-        assert!(matches!(
-            RootSpec::parse("./dir:sub").unwrap(),
-            RootSpec::Local { .. }
-        ));
-        assert!(matches!(
-            RootSpec::parse("/abs:dir").unwrap(),
-            RootSpec::Local { .. }
-        ));
-        assert!(matches!(
-            RootSpec::parse("dir/sub:thing").unwrap(),
-            RootSpec::Local { .. }
-        ));
-        assert!(matches!(
-            RootSpec::parse("~/data").unwrap(),
-            RootSpec::Local { .. }
-        ));
-    }
-
-    #[test]
-    fn parse_root_spec_rejects_scp_style() {
-        let err = RootSpec::parse("user@host:/data").unwrap_err();
-        assert!(
-            err.to_string().contains("ssh://"),
-            "unexpected error: {err}"
-        );
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct RemoteCaps {
     pub has_find_printf: bool,
@@ -248,4 +208,44 @@ pub trait Root: Send + Sync {
 
     /// Clone boxed root for long-lived tasks (locks/signal cleanup)
     fn box_clone(&self) -> Box<dyn Root>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_root_spec_prefers_explicit_ssh() {
+        let spec = RootSpec::parse("ssh://user@host/path").unwrap();
+        assert!(matches!(spec, RootSpec::Ssh { .. }));
+    }
+
+    #[test]
+    fn parse_root_spec_accepts_local() {
+        assert!(matches!(
+            RootSpec::parse("./dir:sub").unwrap(),
+            RootSpec::Local { .. }
+        ));
+        assert!(matches!(
+            RootSpec::parse("/abs:dir").unwrap(),
+            RootSpec::Local { .. }
+        ));
+        assert!(matches!(
+            RootSpec::parse("dir/sub:thing").unwrap(),
+            RootSpec::Local { .. }
+        ));
+        assert!(matches!(
+            RootSpec::parse("~/data").unwrap(),
+            RootSpec::Local { .. }
+        ));
+    }
+
+    #[test]
+    fn parse_root_spec_rejects_scp_style() {
+        let err = RootSpec::parse("user@host:/data").unwrap_err();
+        assert!(
+            err.to_string().contains("ssh://"),
+            "unexpected error: {err}"
+        );
+    }
 }

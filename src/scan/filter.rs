@@ -78,11 +78,7 @@ fn compute_prefixes(patterns: &[String]) -> Option<Vec<PathBuf>> {
     }
     let mut prefixes = Vec::new();
     for pat in patterns {
-        if let Some(prefix) = literal_prefix(pat) {
-            prefixes.push(prefix);
-        } else {
-            return None;
-        }
+        prefixes.push(literal_prefix(pat)?);
     }
     if prefixes.is_empty() {
         return None;

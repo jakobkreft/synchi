@@ -1171,7 +1171,7 @@ fn hash_batch(
     }
     let paths: Vec<std::path::PathBuf> = batch.iter().map(|(_, p)| p.clone()).collect();
     let hashes = root.hash_files(&paths)?;
-    for ((idx, _), hash_hex) in batch.iter().zip(hashes.into_iter()) {
+    for ((idx, _), hash_hex) in batch.iter().zip(hashes) {
         let bytes = hex::decode(hash_hex.as_bytes())?;
         entries[*idx].hash = Some(bytes);
     }

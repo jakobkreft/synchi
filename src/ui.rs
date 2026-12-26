@@ -155,10 +155,8 @@ impl Ui {
                             KeyCode::Char('s') | KeyCode::Char('S') => {
                                 app.resolve_current(SyncAction::NoOp);
                             }
-                            KeyCode::Enter => {
-                                if app.choices.iter().all(|c| c.is_some()) {
-                                    return Ok(());
-                                }
+                            KeyCode::Enter if app.choices.iter().all(|c| c.is_some()) => {
+                                return Ok(());
                             }
                             _ => {}
                         }
